@@ -22,6 +22,7 @@ pub const ORCHESTRATOR_ID: &str = "orchestrator";
 /// Represent the settings of the harness.
 pub struct Settings {
     pub config_dir: PathBuf,
+    pub skills_dir: PathBuf,
     pub permissions: PermissionsConfig,
     pub agents: AgentsConfig,
     pub tools: ToolsConfig,
@@ -94,15 +95,23 @@ fn resolve_output_schemas(
 impl Settings {
     /// Load the settings from the `config` directory and the environment variables.
     pub fn load(
-        config_dir: Option<&Path>,
+        config_dir: Option<PathBuf>,
+        skills_dir: Option<PathBuf>,
         env: Option<&EnvMap>,
         load_deployment: bool,
     ) -> Result<Settings> {
         let base = match config_dir {
-            Some(d) => d.to_path_buf(),
-            None => PathBuf::from(
-                std::env::var("AGENTS_FLOW_CONFIG_DIR").unwrap_or_else(|_| "config".into()),
-            ),
+            Some(dir) => dir,
+            None => {
+                PathBuf::from(std::env::var("AGENTS_FLOW_CONFIG_DIR").unwrap_or("config".into()))
+            }
+        };
+
+        let skills_resolved = match skills_dir {
+            Some(dir) => dir,
+            None => {
+                PathBuf::from(std::env::var("AGENTS_FLOW_SKILLS_DIR").unwrap_or("skills".into()))
+            }
         };
 
         let base = crate::util::realpath(&base);
@@ -134,6 +143,7 @@ impl Settings {
 
         let settings = Settings {
             config_dir: base,
+            skills_dir: skills_resolved,
             permissions,
             agents,
             tools,

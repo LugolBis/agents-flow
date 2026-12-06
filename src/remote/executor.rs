@@ -6,7 +6,7 @@ use crate::error::Result;
 use crate::security::runtime::{SecurityRuntime, ToolHost, ToolOutcome};
 use serde_json::{json, Value};
 use std::io::{BufRead, Write};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::{fs, result};
 
@@ -99,12 +99,17 @@ pub fn handle(sec_runtime: &SecurityRuntime, cfg_hash: &str, req: &Value) -> Val
     }
 }
 
-pub fn serve(config_dir: &Path, env_file: Option<&Path>, max_bytes: usize) -> Result<()> {
+pub fn serve(
+    config_dir: Option<PathBuf>,
+    skills_dir: Option<PathBuf>,
+    env_file: Option<&Path>,
+    max_bytes: usize,
+) -> Result<()> {
     if let Some(file_path) = env_file {
         load_env_file(file_path)?;
     }
 
-    let settings = Arc::new(Settings::load(Some(config_dir), None, false)?);
+    let settings = Arc::new(Settings::load(config_dir, skills_dir, None, false)?);
     let hash = config_hash(&settings);
     let sec_runtime = SecurityRuntime::new(settings, None)?;
     sec_runtime.verify_registry()?;

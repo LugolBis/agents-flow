@@ -71,7 +71,7 @@ fn blocked(result: &ToolOutcome, code: Option<&str>) -> bool {
     matches!(result, ToolOutcome::Failure { code: code_, .. } if code.map(|content| content == code_).unwrap_or(true))
 }
 
-pub fn run_verification(config_dir: &Path) -> Result<Vec<VResult>> {
+pub fn run_verification(config_dir: PathBuf, skills_dir: Option<PathBuf>) -> Result<Vec<VResult>> {
     let tmp = tempfile::Builder::new().prefix("agwo-verify-").tempdir()?;
     let root: PathBuf = crate::util::realpath(tmp.path());
     let (ws, outside) = (root.join("workspace"), root.join("outside"));
@@ -112,7 +112,12 @@ pub fn run_verification(config_dir: &Path) -> Result<Vec<VResult>> {
     .collect();
 
     let security_runtime = SecurityRuntime::new(
-        Arc::new(Settings::load(Some(config_dir), Some(&env), false)?),
+        Arc::new(Settings::load(
+            Some(config_dir),
+            skills_dir,
+            Some(&env),
+            false,
+        )?),
         None,
     )?;
     security_runtime.verify_registry()?;

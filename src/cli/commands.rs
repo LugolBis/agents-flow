@@ -18,27 +18,30 @@ use std::sync::Arc;
 
 /// Execute the requested sub-command.
 pub fn execute(cli: Cli) -> Result<ExitCode> {
-    let Cli { config, cmd } = cli;
-    let cfg = config.as_deref();
+    let Cli {
+        config,
+        skills,
+        cmd,
+    } = cli;
 
     match cmd {
         Cmd::Executor {
             serve,
             env_file,
             max_bytes,
-        } => executor(cfg, serve, env_file.as_deref(), max_bytes),
-        Cmd::Verify => verify(cfg),
-        Cmd::Permissions => permissions(cfg),
-        Cmd::Doctor => doctor(cfg),
-        Cmd::Audit { tail, denials } => audit(cfg, tail, denials),
-        Cmd::LlmCheck { profile } => llm_check(cfg, profile.as_deref()),
-        Cmd::Wsl(WslCmd::Sync { binary }) => wsl_sync(cfg, &binary),
+        } => executor(config, skills, serve, env_file.as_deref(), max_bytes),
+        Cmd::Verify => verify(config, skills),
+        Cmd::Permissions => permissions(config, skills),
+        Cmd::Doctor => doctor(config, skills),
+        Cmd::Audit { tail, denials } => audit(config, skills, tail, denials),
+        Cmd::LlmCheck { profile } => llm_check(config, skills, profile.as_deref()),
+        Cmd::Wsl(WslCmd::Sync { binary }) => wsl_sync(config, skills, &binary),
         Cmd::Run {
             request,
             mode,
             json,
-        } => run(cfg, &request, &mode, json),
-        Cmd::Pipeline { name, params, json } => pipeline(cfg, &name, params, json),
+        } => run(config, skills, &request, &mode, json),
+        Cmd::Pipeline { name, params, json } => pipeline(config, skills, &name, params, json),
     }
 }
 
@@ -59,7 +62,8 @@ fn make_host(settings: &Arc<Settings>) -> Result<Arc<dyn ToolHost>> {
 }
 
 fn executor(
-    cfg: Option<&Path>,
+    config: Option<PathBuf>,
+    skills: Option<PathBuf>,
     serve: bool,
     env_file: Option<&Path>,
     max_bytes: usize,
@@ -67,29 +71,24 @@ fn executor(
     if !serve {
         return Err(Error::config("use --serve"));
     }
-
-    let dir = cfg
-        .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from("config"));
-
-    executor::serve(&dir, env_file, max_bytes)?;
+    executor::serve(config, skills, env_file, max_bytes)?;
     Ok(ExitCode::SUCCESS)
 }
 
-fn verify(cfg: Option<&Path>) -> Result<ExitCode> {
-    let directory = cfg
+fn verify(config: Option<PathBuf>, skills: Option<PathBuf>) -> Result<ExitCode> {
+    let directory = config
         .map(PathBuf::from)
         .or_else(|| std::env::var_os("AGENTS_FLOW_CONFIG_DIR").map(PathBuf::from))
         .unwrap_or_else(|| PathBuf::from("config"));
 
-    let vresults = run_verification(&directory)?;
+    let vresults = run_verification(directory, skills)?;
 
     println!("{}", verify::render(&vresults));
     Ok(exit_code(vresults.iter().all(|vresult| vresult.ok)))
 }
 
-fn permissions(cfg: Option<&Path>) -> Result<ExitCode> {
-    let settings = Settings::load(cfg, None, false)?;
+fn permissions(config: Option<PathBuf>, skills: Option<PathBuf>) -> Result<ExitCode> {
+    let settings = Settings::load(config, skills, None, false)?;
     let policy = PermissionPolicy::new(&settings);
 
     for (agent, caps, tools, deny) in policy.matrix() {
@@ -115,8 +114,8 @@ fn permissions(cfg: Option<&Path>) -> Result<ExitCode> {
     Ok(ExitCode::SUCCESS)
 }
 
-fn doctor(cfg: Option<&Path>) -> Result<ExitCode> {
-    let settings = Settings::load(cfg, None, true)?;
+fn doctor(config: Option<PathBuf>, skills: Option<PathBuf>) -> Result<ExitCode> {
+    let settings = Settings::load(config, skills, None, true)?;
     let checks = doctor::run(&settings);
 
     for check in &checks {
@@ -128,8 +127,13 @@ fn doctor(cfg: Option<&Path>) -> Result<ExitCode> {
     ))
 }
 
-fn audit(cfg: Option<&Path>, tail: usize, denials: bool) -> Result<ExitCode> {
-    let settings = Settings::load(cfg, None, true)?;
+fn audit(
+    config: Option<PathBuf>,
+    skills: Option<PathBuf>,
+    tail: usize,
+    denials: bool,
+) -> Result<ExitCode> {
+    let settings = Settings::load(config, skills, None, true)?;
 
     let path = expanduser(if settings.deployment.backend == "wsl" {
         &settings.deployment.client_audit_path
@@ -153,8 +157,12 @@ fn audit(cfg: Option<&Path>, tail: usize, denials: bool) -> Result<ExitCode> {
     Ok(ExitCode::SUCCESS)
 }
 
-fn llm_check(cfg: Option<&Path>, profile: Option<&str>) -> Result<ExitCode> {
-    let settings = Settings::load(cfg, None, true)?;
+fn llm_check(
+    config: Option<PathBuf>,
+    skills: Option<PathBuf>,
+    profile: Option<&str>,
+) -> Result<ExitCode> {
+    let settings = Settings::load(config, skills, None, true)?;
     let llm = build_llm(&settings, profile)?;
 
     println!("LLM : {}", llm.describe());
@@ -170,14 +178,20 @@ fn llm_check(cfg: Option<&Path>, profile: Option<&str>) -> Result<ExitCode> {
     }
 }
 
-fn wsl_sync(cfg: Option<&Path>, binary: &Path) -> Result<ExitCode> {
-    let settings = Settings::load(cfg, None, true)?;
+fn wsl_sync(config: Option<PathBuf>, skills: Option<PathBuf>, binary: &Path) -> Result<ExitCode> {
+    let settings = Settings::load(config, skills, None, true)?;
     println!("{}", Wsl::new(&settings).sync(&settings, binary)?);
     Ok(ExitCode::SUCCESS)
 }
 
-fn run(cfg: Option<&Path>, request: &str, mode: &str, json: bool) -> Result<ExitCode> {
-    let settings = Arc::new(Settings::load(cfg, None, true)?);
+fn run(
+    config: Option<PathBuf>,
+    skills: Option<PathBuf>,
+    request: &str,
+    mode: &str,
+    json: bool,
+) -> Result<ExitCode> {
+    let settings = Arc::new(Settings::load(config, skills, None, true)?);
     let host = make_host(&settings)?;
 
     if !json {
@@ -196,12 +210,13 @@ fn run(cfg: Option<&Path>, request: &str, mode: &str, json: bool) -> Result<Exit
 }
 
 fn pipeline(
-    cfg: Option<&Path>,
+    config: Option<PathBuf>,
+    skills: Option<PathBuf>,
     name: &str,
     params: Vec<(String, String)>,
     json: bool,
 ) -> Result<ExitCode> {
-    let settings = Arc::new(Settings::load(cfg, None, true)?);
+    let settings = Arc::new(Settings::load(config, skills, None, true)?);
     let host = make_host(&settings)?;
 
     let orch = Orchestrator::new(host, None)?;

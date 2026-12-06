@@ -11,6 +11,9 @@ pub struct Cli {
     /// Directory holding permissions/agents/tools[/deployment].jsonc (default: $AGENTS_FLOW_CONFIG_DIR or ./config)
     #[arg(long, global = true)]
     pub config: Option<PathBuf>,
+    /// Directory holding skills (default: $AGENTS_FLOW_SKILLS_DIR or ./skills)
+    #[arg(long, global = true)]
+    pub skills: Option<PathBuf>,
     #[command(subcommand)]
     pub cmd: Cmd,
 }
