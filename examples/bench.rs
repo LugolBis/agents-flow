@@ -14,8 +14,10 @@ fn main() {
     .map(|(k, v)| (k.to_string(), v))
     .collect();
     let cfg = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("config");
+    let skills_dir = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("skills");
+
     let rt = SecurityRuntime::new(
-        Arc::new(Settings::load(Some(&cfg), Some(&env), false).unwrap()),
+        Arc::new(Settings::load(Some(cfg), Some(skills_dir), Some(&env), false).unwrap()),
         None,
     )
     .unwrap();
