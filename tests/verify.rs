@@ -3,7 +3,10 @@ use std::path::PathBuf;
 #[test]
 fn all_attack_scenarios_are_blocked() {
     let cfg = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("config");
-    let results = agents_flow::verify::run_verification(&cfg).expect("verification setup");
+    let skills = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("skills");
+
+    let results =
+        agents_flow::verify::run_verification(cfg, Some(skills)).expect("verification setup");
     let report = agents_flow::verify::render(&results);
     assert!(results.len() >= 21);
 
@@ -23,6 +26,8 @@ fn all_attack_scenarios_are_blocked() {
 #[test]
 fn registry_matches_config() {
     let cfg = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("config");
+    let skills = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("skills");
+
     let d = tempfile::tempdir().unwrap();
     let env: std::collections::HashMap<String, String> = [
         (
@@ -37,7 +42,8 @@ fn registry_matches_config() {
     .into_iter()
     .map(|(k, v)| (k.to_string(), v))
     .collect();
-    let st = agents_flow::config::Settings::load(Some(&cfg), Some(&env), false).unwrap();
+    let st =
+        agents_flow::config::Settings::load(Some(cfg), Some(skills), Some(&env), false).unwrap();
     assert_eq!(st.tools.tools.len(), 35);
     assert_eq!(agents_flow::tools::all().len(), 35);
 }

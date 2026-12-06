@@ -28,7 +28,9 @@ fn setup() -> (tempfile::TempDir, Arc<SecurityRuntime>, Arc<Settings>) {
     .map(|(k, v)| (k.to_string(), v))
     .collect();
     let cfg = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("config");
-    let st = Arc::new(Settings::load(Some(&cfg), Some(&env), false).unwrap());
+    let skills_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("skills");
+
+    let st = Arc::new(Settings::load(Some(cfg), Some(skills_dir), Some(&env), false).unwrap());
     let rt = Arc::new(SecurityRuntime::new(st.clone(), None).unwrap());
     (d, rt, st)
 }

@@ -8,8 +8,8 @@ use agents_flow::llm::{
 use agents_flow::schema::OutputSchema;
 use serde_json::{json, Value};
 use std::collections::HashMap;
-use std::io::{Read, Write};
-use std::path::{Path, PathBuf};
+use std::io::{self, Read, Write};
+use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
 const REPORT_REF: &str = "// \"output_schema\": \"schemas/run_report.schema.json\",";
@@ -17,13 +17,36 @@ const EDITOR_ANCHOR: &str = "\"role\": \"Éditeur de fichiers prudent\",";
 const EDITOR_SCHEMA: &str = r#"
       "output_schema": {"type": "object", "required": ["path", "bytes"], "additionalProperties": false, "properties": {"path": {"type": "string"}, "bytes": {"type": "integer"}}},"#;
 
+fn copy_dir_all(src: PathBuf, dst: &PathBuf) -> io::Result<()> {
+    std::fs::create_dir_all(dst)?;
+
+    for entry in std::fs::read_dir(src)? {
+        let entry = entry?;
+        let file_type = entry.file_type()?;
+        let target_path = dst.join(entry.file_name());
+
+        if file_type.is_dir() {
+            copy_dir_all(entry.path(), &target_path)?;
+        } else if file_type.is_file() {
+            std::fs::copy(entry.path(), target_path)?;
+        }
+    }
+    Ok(())
+}
+
 /// Copies the shipped config into a temp dir, letting the test patch agents.jsonc.
 fn config_with(
     patch: impl Fn(String) -> String,
-) -> (tempfile::TempDir, PathBuf, HashMap<String, String>) {
+) -> (tempfile::TempDir, PathBuf, PathBuf, HashMap<String, String>) {
     let d = tempfile::tempdir().unwrap();
     let src = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("config");
+    let src_skills = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("skills");
+
     let dst = d.path().join("config");
+    let dst_skills = d.path().join("skills");
+
+    let _ = copy_dir_all(src_skills, &dst_skills);
+
     std::fs::create_dir_all(dst.join("schemas")).unwrap();
     for f in ["permissions.jsonc", "tools.jsonc"] {
         std::fs::copy(src.join(f), dst.join(f)).unwrap();
@@ -50,10 +73,15 @@ fn config_with(
     .into_iter()
     .map(|(k, v)| (k.to_string(), v))
     .collect();
-    (d, dst, env)
+    (d, dst, dst_skills, env)
 }
-fn load(dst: &Path, env: &HashMap<String, String>) -> agents_flow::error::Result<Settings> {
-    Settings::load(Some(dst), Some(env), false)
+
+fn load(
+    config_dst: PathBuf,
+    skills_dst: PathBuf,
+    env: &HashMap<String, String>,
+) -> agents_flow::error::Result<Settings> {
+    Settings::load(Some(config_dst), Some(skills_dst), Some(env), false)
 }
 
 fn full_patch(s: String) -> String {
@@ -63,8 +91,8 @@ fn full_patch(s: String) -> String {
 
 #[test]
 fn config_accepts_file_and_inline_schemas_and_fails_closed() {
-    let (_d, dst, env) = config_with(full_patch);
-    let st = load(&dst, &env).unwrap();
+    let (_d, dst, dst_skills, env) = config_with(full_patch);
+    let st = load(dst, dst_skills, &env).unwrap();
 
     assert_eq!(st.output_schemas.len(), 1);
     assert!(st.output_schemas["orchestrator"]
@@ -74,7 +102,7 @@ fn config_accepts_file_and_inline_schemas_and_fails_closed() {
         .is_ok());
 }
 
-// ---------------------------------------------------------------- OpenAI-compatible `response_format` negotiation
+// OpenAI-compatible `response_format` negotiation
 fn mock_server(responses: Vec<(u16, String)>) -> (u16, Arc<Mutex<Vec<String>>>) {
     let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
     let port = l.local_addr().unwrap().port();
